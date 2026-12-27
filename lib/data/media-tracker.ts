@@ -9,6 +9,24 @@ function adminSupabase() {
   )
 }
 
+// Supabase/PostgREST returns at most 1,000 rows per request and truncates the rest WITHOUT an
+// error. content_item_posts passed 1,000 rows on 2026-12-26, which silently dropped the oldest
+// posts, left "posted" items with no post records, and crashed the whole page (the Posted log
+// sorts by each item's latest post date). Every table that grows with usage is therefore read in
+// pages. Each query must have a unique sort (ties broken by id) or pages could overlap or skip.
+const PAGE_SIZE = 1000
+export async function fetchAllRows(
+  page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
+): Promise<{ data: unknown[] | null; error: { message: string } | null }> {
+  const rows: unknown[] = []
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await page(from, from + PAGE_SIZE - 1)
+    if (error) return { data: null, error }
+    rows.push(...(data ?? []))
+    if ((data?.length ?? 0) < PAGE_SIZE) return { data: rows, error: null }
+  }
+}
+
 // Shared by both /admin/media-tracker and /member/media-tracker — the data
 // is company-wide (everyone sees what everyone else logged), so there is no
 // role-specific filtering to do here.
@@ -24,20 +42,20 @@ export async function getMediaTrackerData(companyId: string): Promise<{
   const admin = adminSupabase()
 
   const [itemsRes, postsRes, usersRes, adsRes, revisionsRes, performanceRes, shootsRes, shootTitlesRes, correctionsRes, freelancersRes, targetsRes] = await Promise.all([
-    admin.from('content_items').select('*').eq('company_id', companyId).order('created_at', { ascending: false }),
-    admin.from('content_item_posts').select('*').eq('company_id', companyId).order('posted_date', { ascending: false }),
+    fetchAllRows((from, to) => admin.from('content_items').select('*').eq('company_id', companyId).order('created_at', { ascending: false }).order('id').range(from, to)),
+    fetchAllRows((from, to) => admin.from('content_item_posts').select('*').eq('company_id', companyId).order('posted_date', { ascending: false }).order('id').range(from, to)),
     // Freelancers have their own separate work-logging flow (app/admin/freelancers) — they
     // shouldn't show up as a pickable "who shot/edited/posted this" crew member here.
     // Admin accounts aren't real working staff either, so they're excluded too — only
     // MEMBER (full-time + part-time) shows up as a pickable person anywhere in the tracker.
     // Posted By/Ad Run By deliberately stay unfiltered — every full-time member is eligible.
     admin.from('users').select('id, name, media_tracker_roles').eq('company_id', companyId).eq('role', 'MEMBER'),
-    admin.from('ads_tracker').select('*').eq('company_id', companyId).order('created_at', { ascending: false }),
-    admin.from('ad_revisions').select('*').eq('company_id', companyId).order('revision_date', { ascending: false }),
-    admin.from('ad_performance_entries').select('*').eq('company_id', companyId).order('entry_date', { ascending: false }),
-    admin.from('shoots').select('id, title, client, start_time, end_time, notes, status, shoot_type, source_content_item_id, going_by, tags, drive_link, created_at').eq('company_id', companyId).order('start_time', { ascending: false }),
-    admin.from('shoot_titles').select('id, shoot_id, title, content_item_id').eq('company_id', companyId),
-    admin.from('content_corrections').select('*').eq('company_id', companyId).order('correction_date', { ascending: false }),
+    fetchAllRows((from, to) => admin.from('ads_tracker').select('*').eq('company_id', companyId).order('created_at', { ascending: false }).order('id').range(from, to)),
+    fetchAllRows((from, to) => admin.from('ad_revisions').select('*').eq('company_id', companyId).order('revision_date', { ascending: false }).order('id').range(from, to)),
+    fetchAllRows((from, to) => admin.from('ad_performance_entries').select('*').eq('company_id', companyId).order('entry_date', { ascending: false }).order('id').range(from, to)),
+    fetchAllRows((from, to) => admin.from('shoots').select('id, title, client, start_time, end_time, notes, status, shoot_type, source_content_item_id, going_by, tags, drive_link, created_at').eq('company_id', companyId).order('start_time', { ascending: false }).order('id').range(from, to)),
+    fetchAllRows((from, to) => admin.from('shoot_titles').select('id, shoot_id, title, content_item_id').eq('company_id', companyId).order('id').range(from, to)),
+    fetchAllRows((from, to) => admin.from('content_corrections').select('*').eq('company_id', companyId).order('correction_date', { ascending: false }).order('id').range(from, to)),
     admin.from('freelancers').select('id, name, team, status').eq('company_id', companyId),
     admin.from('content_client_targets').select('client_name, kind, content_type, month, target').eq('company_id', companyId),
   ])

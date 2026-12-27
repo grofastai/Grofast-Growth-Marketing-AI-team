@@ -4551,8 +4551,10 @@ export default function MediaTrackerClient({ initialItems, initialAds, initialSh
     else if (logMonthFilter !== "all") rows = rows.filter(i => i.posts.some(p => p.posted_date.slice(0, 7) === logMonthFilter))
     if (logSearch) rows = rows.filter(i => `${i.title} ${i.client_name}`.toLowerCase().includes(logSearch.toLowerCase()))
     return [...rows].sort((a, b) => {
-      const aLatest = a.posts.map(p => p.posted_date).sort().reverse()[0]
-      const bLatest = b.posts.map(p => p.posted_date).sort().reverse()[0]
+      // `?? ""`: a done item with no post rows must sort last, never throw — one such row
+      // used to take the whole page down.
+      const aLatest = a.posts.map(p => p.posted_date).sort().reverse()[0] ?? ""
+      const bLatest = b.posts.map(p => p.posted_date).sort().reverse()[0] ?? ""
       return bLatest.localeCompare(aLatest)
     })
   }, [postedItems, logSearch, logPlatformFilter, logClientFilter, logMonthFilter, logDayFilter])

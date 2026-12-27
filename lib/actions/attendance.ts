@@ -5,7 +5,7 @@ import { createClient } from '@supabase/supabase-js'
 import { revalidatePath } from 'next/cache'
 import { sendNotification } from '@/lib/notifications/send'
 import { insertManyNotifications } from './notifications'
-import { calcNetWorkHours } from '@/lib/utils/work-hours'
+import { calcNetWorkHours, breakNightError } from '@/lib/utils/work-hours'
 import { findUnresolvedLogoutDate, formatGateDate, hasFiledUpdate } from '@/lib/attendance-gate'
 import { todayIST, nowISTShifted } from '@/lib/utils/ist-date'
 import { getValidImpersonationId } from '@/lib/impersonation'
@@ -933,6 +933,12 @@ export async function editAttendanceTimes(
     .maybeSingle()
 
   if (!log) return { success: false, error: 'No attendance record found for this date.' }
+
+  // Same night-work rule as the Daily Update breaks: no break between 8:00 PM and 6:00 AM.
+  if (breakIn || breakOut) {
+    const nightErr = breakNightError('Break', breakIn, breakOut)
+    if (nightErr) return { success: false, error: nightErr }
+  }
 
   const [yy, mo, dd] = date.split('-').map(Number)
   const toISO = (t: string) => {

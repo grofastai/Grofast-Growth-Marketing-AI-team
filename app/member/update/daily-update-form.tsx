@@ -15,7 +15,7 @@ import { VideoDurationPicker } from "@/components/ui/VideoDurationPicker"
 import { useToast } from "@/components/ui/useToast"
 import { useConfirm } from "@/components/ui/ConfirmDialog"
 import { todayIST } from "@/lib/utils/ist-date"
-import { breakCapError } from "@/lib/utils/work-hours"
+import { breakCapError, breakNightError } from "@/lib/utils/work-hours"
 
 interface Project { id: string; business_name: string }
 interface TeamMember { id: string; name: string; employee_id: string; role: string; team?: string | null }
@@ -1504,7 +1504,7 @@ export default function DailyUpdateForm({
       const label = breaks.length > 1 ? `Break ${i + 1}: ` : ""
       if (!b.startTime || !b.endTime) { setError(`${label}Set start and end time.`); return }
       if (b.durationHours <= 0) { setError(`${label}End time must be after start time.`); return }
-      const capErr = breakCapError(b.label, b.durationHours)
+      const capErr = breakCapError(b.label, b.durationHours) ?? breakNightError(b.label === "__other__" ? (b.customLabel || "Break") : b.label, b.startTime, b.endTime)
       if (capErr) { setError(`${label}${capErr}`); return }
     }
     const breakEntries = breaks.map(b => ({
@@ -3318,7 +3318,7 @@ export default function DailyUpdateForm({
               ) : (
                 <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
                   {mediaBreaks.map((b, i) => {
-                    const capErr = breakCapError(b.label, b.durationHours)
+                    const capErr = breakCapError(b.label, b.durationHours) ?? breakNightError(b.label, b.startTime, b.endTime)
                     return (
                     <div key={b.id} style={{ display:"flex", flexDirection:"column", gap:4 }}>
                     <div style={{ background: capErr ? "#FEF2F2" : "#FFFBEB", borderRadius:12, border: capErr ? "1.5px solid rgba(239,68,68,0.4)" : "1.5px solid rgba(245,158,11,0.3)", padding:"10px 14px", display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" }}>
@@ -3364,7 +3364,7 @@ export default function DailyUpdateForm({
               ) : (
                 <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
                   {nonMediaBreaks.map((b, i) => {
-                    const capErr = breakCapError(b.label, b.durationHours)
+                    const capErr = breakCapError(b.label, b.durationHours) ?? breakNightError(b.label, b.startTime, b.endTime)
                     return (
                     <div key={b.id} style={{ display:"flex", flexDirection:"column", gap:4 }}>
                     <div style={{ background: capErr ? "#FEF2F2" : "#FFFBEB", borderRadius:12, border: capErr ? "1.5px solid rgba(239,68,68,0.4)" : "1.5px solid rgba(245,158,11,0.3)", padding:"10px 14px", display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" }}>

@@ -14,7 +14,7 @@ import { sumLeaveDays, overtimeHoursByMonth, parseLeaveReason } from "@/lib/util
 import AutoBadge from "@/components/ui/AutoBadge"
 import ExceptionalBadge from "@/components/ui/ExceptionalBadge"
 import { summarizeAttendanceDays } from "@/lib/utils/attendance-stats"
-import { breakCapError } from "@/lib/utils/work-hours"
+import { breakCapError, breakNightError } from "@/lib/utils/work-hours"
 
 const INTERNAL_BRANDS = ["GROFAST DIGITAL", "KARTHICK BRANDS", "GROFAST AI"]
 import Image from "next/image"
@@ -675,7 +675,7 @@ export default function HistoryClient({
       const VALID_BREAKS = ["Lunch Break", "Short Break", "Early Logoff", "Late Login", "Team Outing"]
       const finalTitle = VALID_BREAKS.includes(editDraft.title || "") ? editDraft.title! : "Lunch Break"
       const finalDur = calcDur(editDraft.start_time, editDraft.end_time) || editDraft.duration_hours || 0
-      const capErr = breakCapError(finalTitle, finalDur)
+      const capErr = breakCapError(finalTitle, finalDur) ?? breakNightError(finalTitle, editDraft.start_time, editDraft.end_time)
       if (capErr) { showToast(capErr); setSavingKey(null); return }
       draftToSave = { ...editDraft, title: finalTitle, client_name: "Break", duration_hours: finalDur }
     } else if (editDraft.task_type === "voiceover" || editDraft.task_type === "poster" || editDraft.task_type === "scripting") {

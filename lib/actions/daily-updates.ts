@@ -7,15 +7,22 @@ import { revalidatePath } from 'next/cache'
 import { dailyUpdateSchema, type DailyUpdateInput } from '@/lib/validations/daily-update'
 import { sendNotification } from '@/lib/notifications/send'
 import { insertManyNotifications } from './notifications'
-import { calcNetWorkHours, findEntryOverlap, breakCapError, type OverlapCheckEntry } from '@/lib/utils/work-hours'
+import { calcNetWorkHours, findEntryOverlap, breakCapError, breakNightError, type OverlapCheckEntry } from '@/lib/utils/work-hours'
 
-// Server-side guard so a break can never exceed its type's cap regardless of which form/
-// action wrote it — mirrors findEntryOverlap's role as the one place every write path funnels through.
-function findBreakCapViolation(entries: Array<{ task_type?: string; title?: string; duration_hours?: number | null }>): string | null {
+// Server-side guard so a break can never exceed its type's cap — and can never sit in the
+// 8 PM–6 AM night-work window — regardless of which form/action wrote it. Mirrors
+// findEntryOverlap's role as the one place every write path funnels through.
+// Auto-inserted leave blocks (_is_leave: Permission / Half Day) are not breaks the member chose,
+// so the night rule skips them.
+type BreakCheckEntry = { task_type?: string; title?: string; duration_hours?: number | null; start_time?: string | null; end_time?: string | null; _is_leave?: boolean }
+function findBreakCapViolation(entries: BreakCheckEntry[]): string | null {
   for (const e of entries) {
     if (e.task_type !== 'break') continue
     const err = breakCapError(e.title ?? '', Number(e.duration_hours) || 0)
     if (err) return err
+    if (e._is_leave) continue
+    const nightErr = breakNightError(e.title, e.start_time, e.end_time)
+    if (nightErr) return nightErr
   }
   return null
 }
@@ -413,7 +420,7 @@ export async function submitDailyUpdate(
 
     const overlapErr = findEntryOverlap(combinedEntries as OverlapCheckEntry[])
     if (overlapErr) return { success: false, error: overlapErr }
-    const capErr1 = findBreakCapViolation(combinedEntries as Array<{ task_type?: string; title?: string; duration_hours?: number | null }>)
+    const capErr1 = findBreakCapViolation(combinedEntries as BreakCheckEntry[])
     if (capErr1) return { success: false, error: capErr1 }
 
     // Always sync duration_hours to time span before saving
@@ -465,7 +472,7 @@ export async function submitDailyUpdate(
     isFirstSubmission = true
     const overlapErr = findEntryOverlap(d.work_entries as OverlapCheckEntry[])
     if (overlapErr) return { success: false, error: overlapErr }
-    const capErr2 = findBreakCapViolation(d.work_entries as Array<{ task_type?: string; title?: string; duration_hours?: number | null }>)
+    const capErr2 = findBreakCapViolation(d.work_entries as BreakCheckEntry[])
     if (capErr2) return { success: false, error: capErr2 }
     const fixedNewEntries = fixEntryDurations(d.work_entries as Record<string, unknown>[])
     const { data: inserted, error: insertError } = await admin
@@ -663,7 +670,7 @@ export async function updatePastDailyUpdate(
 
   const overlapErr = findEntryOverlap(finalEntries as OverlapCheckEntry[])
   if (overlapErr) return { success: false, error: overlapErr }
-  const capErr3 = findBreakCapViolation(finalEntries as Array<{ task_type?: string; title?: string; duration_hours?: number | null }>)
+  const capErr3 = findBreakCapViolation(finalEntries as BreakCheckEntry[])
   if (capErr3) return { success: false, error: capErr3 }
 
   const finalLearnHours = Math.round(
@@ -810,7 +817,7 @@ export async function addEntryToDate(
 
   const overlapErr = findEntryOverlap(allEntries as OverlapCheckEntry[])
   if (overlapErr) return { success: false, error: overlapErr }
-  const capErr4 = findBreakCapViolation(allEntries as Array<{ task_type?: string; title?: string; duration_hours?: number | null }>)
+  const capErr4 = findBreakCapViolation(allEntries as BreakCheckEntry[])
   if (capErr4) return { success: false, error: capErr4 }
 
   // Recomputed from scratch off allEntries (the actual final set for this date) — see

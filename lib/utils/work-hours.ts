@@ -133,3 +133,42 @@ export function breakCapError(title: string, durationHours: number): string | nu
     : ""
   return `${title} cannot exceed ${capLabel}.${guidance}`
 }
+
+// Night work (overtime that runs 8 PM into the next morning) is one continuous block — no breaks
+// may be logged anywhere between 8:00 PM and 6:00 AM, whichever date row the entry sits on
+// (times are plain IST HH:MM, so the check is purely time-of-day). Same shared client+server
+// pattern as breakCapError. A break that merely touches the window counts (19:30–20:30 is out);
+// one that ends exactly at 20:00 or starts exactly at 06:00 is fine.
+const NIGHT_BREAK_BAN_START_MINS = 20 * 60
+const NIGHT_BREAK_BAN_END_MINS = 6 * 60
+
+function timeToMins(t?: string | null): number | null {
+  if (!t) return null
+  const [h, m] = t.split(':').map(Number)
+  return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null
+}
+
+function fmtClock12(mins: number): string {
+  const h = Math.floor(mins / 60), m = mins % 60
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
+}
+
+export function breakNightError(title: string | null | undefined, startTime?: string | null, endTime?: string | null): string | null {
+  const s0 = timeToMins(startTime)
+  const e0 = timeToMins(endTime)
+  const s = s0 ?? e0
+  const e = e0 ?? s0
+  if (s == null || e == null) return null // no usable times — nothing to judge
+
+  // A single instant (no end, or start === end), else a span; end <= start means it crosses midnight.
+  const spans: Array<[number, number]> = s === e ? [] : e > s ? [[s, e]] : [[s, 1440], [0, e]]
+  const inNight = s === e
+    ? s >= NIGHT_BREAK_BAN_START_MINS || s < NIGHT_BREAK_BAN_END_MINS
+    : spans.some(([a, b]) =>
+        (a < 1440 && b > NIGHT_BREAK_BAN_START_MINS) || (a < NIGHT_BREAK_BAN_END_MINS && b > 0))
+  if (!inNight) return null
+
+  const label = (title ?? '').trim() || 'Break'
+  const when = s === e ? fmtClock12(s) : `${fmtClock12(s)}–${fmtClock12(e)}`
+  return `${label} (${when}) isn't allowed — no breaks between 8:00 PM and 6:00 AM. Remove it or move it outside that time.`
+}

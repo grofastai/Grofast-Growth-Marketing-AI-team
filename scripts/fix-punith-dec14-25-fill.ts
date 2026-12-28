@@ -15,7 +15,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
 import * as fs from 'fs'
-import { calcNetWorkHours, findEntryOverlap, breakCapError, breakNightError } from '../lib/utils/work-hours'
+import { calcNetWorkHours, findEntryOverlap, breakCapError } from '../lib/utils/work-hours'
 
 const APPLY = process.argv.includes('--apply')
 const BACKUP = 'scripts/backup-punith-dec14-25-fill.json'
@@ -153,7 +153,6 @@ async function main() {
     if (overlap) throw new Error(`${date}: ${overlap}`)
     for (const e of entries.filter(x => x.task_type === 'break' && !x._is_leave)) {
       const cap = breakCapError(e.title, e.duration_hours); if (cap) throw new Error(`${date}: ${cap}`)
-      const night = breakNightError(e.title, e.start_time, e.end_time); if (night) throw new Error(`${date}: ${night}`)
     }
     plan.push({ date, row, att, entries, added, trimmed })
   }

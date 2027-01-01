@@ -96,8 +96,11 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
 
   const companyId = profileResult.data?.company_id ?? ""
 
-  // Full year — one entry/day max, so ~170 rows at most; matches annual leave cycle
-  const fromDateStr = `${todayIST().slice(0, 4)}-01-01`
+  // Rolling 12 months back to the 1st of this month a year ago (Jan 2027 → 2026-01-01).
+  // Never a "Jan 1 of this year" cutoff: on New Year's Day that hid all of last year,
+  // yesterday included. One entry/day max, so ~365 rows at most (same as a full year).
+  const [curY, curM] = todayIST().split("-")
+  const fromDateStr = `${Number(curY) - 1}-${curM}-01`
 
   const [updatesResult, clientsResult, pastClientsResult, participatedResult, membersResult, attLogsResult, leavesResult, companyLeavesResult, confirmationsResult, rejectedEntriesResult] = await Promise.all([
     db

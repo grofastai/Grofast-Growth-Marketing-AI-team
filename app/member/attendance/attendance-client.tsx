@@ -6,6 +6,7 @@ import { LogOut, Loader2, Home, Building2, Camera, CheckCircle2, AlertTriangle, 
 import { clockIn, clockOut, resumeAttendance, getAttendanceByDate, manualClockOut, getAttendanceRange, editAttendanceTimes } from "@/lib/actions/attendance"
 import { submitWfhAttendanceRequest } from "@/lib/actions/leaves"
 import { useRouter } from "next/navigation"
+import { withinOffice } from "@/lib/utils/office-geofence"
 
 const OFFICE_LAT     = parseFloat(process.env.NEXT_PUBLIC_OFFICE_LAT     ?? "12.415145713024462")
 const OFFICE_LNG     = parseFloat(process.env.NEXT_PUBLIC_OFFICE_LNG     ?? "78.22769145276305")
@@ -223,7 +224,10 @@ export default function AttendanceClient({ todayLog, weekLogs, todayUpdate, toda
       const checkPosition = (pos: GeolocationPosition) => {
         setGeoLoading(false)
         const dist = haversineMeters(pos.coords.latitude, pos.coords.longitude, OFFICE_LAT, OFFICE_LNG)
-        if (dist > OFFICE_RADIUS) { setError(`You are ${Math.round(dist)}m from the office (max ${OFFICE_RADIUS}m).`); return }
+        if (!withinOffice(dist, pos.coords.accuracy, OFFICE_RADIUS)) {
+          setError(`You are ${Math.round(dist)}m from the office (max ${OFFICE_RADIUS}m, location accuracy ±${Math.round(pos.coords.accuracy ?? 0)}m). Try again or clock in from your phone.`)
+          return
+        }
         doClockIn()
       }
 

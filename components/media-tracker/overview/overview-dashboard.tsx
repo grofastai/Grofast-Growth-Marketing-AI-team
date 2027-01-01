@@ -71,22 +71,20 @@ export function OverviewDashboard({
     return Array.from(months).sort().reverse()
   }, [items, clientTargets, today])
   const effectiveMonth = selectedMonth
+  // The active client roster drives both the delivery tables and the Monthly Progress ring:
+  // every active client gets a row (a brand-new client with nothing logged yet still shows,
+  // so its target can be set), and Past clients drop out of the rows AND the ring totals.
+  const activeClientNames = useMemo(() => clients.map(c => c.name), [clients])
   const monthlyRollup = useMemo(
-    () => computeMonthlyRollup(items, clientTargets, effectiveMonth, "branding", contentTypeFilter),
-    [items, clientTargets, effectiveMonth, contentTypeFilter]
+    () => computeMonthlyRollup(items, clientTargets, effectiveMonth, "branding", contentTypeFilter, activeClientNames),
+    [items, clientTargets, effectiveMonth, contentTypeFilter, activeClientNames]
   )
-  // computeClientDeliveryStatus derives its client list from content_items/content_client_targets
-  // client_name text, with no idea which clients are marked Past — so a Past client with any
-  // leftover item/target still surfaces here unless filtered back down to the active roster.
-  const activeClientNames = useMemo(() => new Set(clients.map(c => c.name)), [clients])
   const brandingRows = useMemo(
-    () => computeClientDeliveryStatus(items, clientTargets, effectiveMonth, today, "branding", contentTypeFilter)
-      .filter(row => activeClientNames.has(row.client)),
+    () => computeClientDeliveryStatus(items, clientTargets, effectiveMonth, today, "branding", contentTypeFilter, activeClientNames),
     [items, clientTargets, effectiveMonth, today, contentTypeFilter, activeClientNames]
   )
   const adsRows = useMemo(
-    () => computeClientDeliveryStatus(items, clientTargets, effectiveMonth, today, "ads", contentTypeFilter)
-      .filter(row => activeClientNames.has(row.client)),
+    () => computeClientDeliveryStatus(items, clientTargets, effectiveMonth, today, "ads", contentTypeFilter, activeClientNames),
     [items, clientTargets, effectiveMonth, today, contentTypeFilter, activeClientNames]
   )
   // How Work Moves reads the stage counts already split by content type on `overview`

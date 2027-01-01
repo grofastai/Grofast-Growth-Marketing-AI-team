@@ -4537,7 +4537,7 @@ export default function MediaTrackerClient({ initialItems, initialAds, initialSh
     const res = await setClientMonthlyTarget({ ...key, target: newTarget })
     if (!res.success) {
       setClientTargets(prev => {
-        const others = prev.filter(t => !(t.client_name === key.client_name && t.kind === key.kind && t.month === key.month))
+        const others = prev.filter(t => !(t.client_name === key.client_name && t.kind === key.kind && t.content_type === key.content_type && t.month === key.month))
         return previous ? [...others, previous] : others
       })
     }

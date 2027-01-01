@@ -42,6 +42,33 @@ export type ClientDeliveryRow = {
   status: DeliveryStatus
 }
 
+// Internal brands pin to the top of every client list (same order as
+// INTERNAL_BRANDS in lib/utils/client-options.ts — a local copy keeps this module
+// dependency-free, like the other lib/media-tracker modules).
+const PINNED_CLIENTS = ['GROFAST DIGITAL', 'KARTHICK BRANDS', 'GROFAST AI']
+
+function normName(s: string): string { return s.trim().replace(/\s+/g, ' ').toLowerCase() }
+
+// Optional active-client roster. When given: every roster client gets a row (even a brand
+// new one with no content or target yet, so its target can be set), and anything not on
+// the roster (Past clients, stray names) is left out of both the rows and the rollup.
+// Matching is whitespace/case-insensitive. Omitted = the old behaviour (derive clients
+// from the items/targets themselves).
+export type DeliveryRoster = string[]
+
+function rosterLookup(roster: DeliveryRoster | undefined): ((name: string) => string | null) | null {
+  if (!roster) return null
+  const byNorm = new Map<string, string>()
+  for (const n of roster) { const t = n?.trim(); if (t && !byNorm.has(normName(t))) byNorm.set(normName(t), t) }
+  return name => byNorm.get(normName(name)) ?? null
+}
+
+function pinnedThenAlpha(a: string, b: string): number {
+  const ia = PINNED_CLIENTS.indexOf(a.toUpperCase()), ib = PINNED_CLIENTS.indexOf(b.toUpperCase())
+  if (ia !== -1 || ib !== -1) return (ia === -1 ? Infinity : ia) - (ib === -1 ? Infinity : ib)
+  return a.localeCompare(b)
+}
+
 const READY_STATUS: Record<DeliveryKind, DeliveryItem['status']> = {
   branding: 'branding_ready',
   ads: 'ads_ready',
@@ -89,10 +116,11 @@ function publishedInMonth(item: DeliveryItem, kind: DeliveryKind, month: string)
 // undefined combines both, matching the Client Delivery Status table's default view.
 export function computeMonthlyRollup(
   items: DeliveryItem[], clientTargets: DeliveryClientTarget[], month: string, kind: DeliveryKind,
-  contentType?: 'video' | 'poster',
+  contentType?: 'video' | 'poster', roster?: DeliveryRoster,
 ): MonthlyRollup {
-  const scopedItems = contentType ? items.filter(i => i.content_type === contentType) : items
-  const scopedTargets = contentType ? clientTargets.filter(t => t.content_type === contentType) : clientTargets
+  const onRoster = rosterLookup(roster)
+  const scopedItems = items.filter(i => (!contentType || i.content_type === contentType) && (!onRoster || onRoster(i.client_name) !== null))
+  const scopedTargets = clientTargets.filter(t => (!contentType || t.content_type === contentType) && (!onRoster || onRoster(t.client_name) !== null))
   const target = scopedTargets
     .filter(t => t.kind === kind && t.month === month)
     .reduce((sum, t) => sum + t.target, 0)
@@ -103,13 +131,22 @@ export function computeMonthlyRollup(
 
 export function computeClientDeliveryStatus(
   items: DeliveryItem[], clientTargets: DeliveryClientTarget[], month: string, today: string, kind: DeliveryKind,
-  contentType?: 'video' | 'poster',
+  contentType?: 'video' | 'poster', roster?: DeliveryRoster,
 ): ClientDeliveryRow[] {
-  const scopedItems = contentType ? items.filter(i => i.content_type === contentType) : items
-  const scopedTargets = contentType ? clientTargets.filter(t => t.content_type === contentType) : clientTargets
+  const onRoster = rosterLookup(roster)
+  // With a roster, every item/target is re-keyed to its roster spelling so a case or
+  // spacing difference in client_name can't split one client into two rows.
+  const canon = (name: string) => onRoster ? onRoster(name) : name
+  const scopedItems = items
+    .filter(i => !contentType || i.content_type === contentType)
+    .flatMap(i => { const c = canon(i.client_name); return c === null ? [] : [{ ...i, client_name: c }] })
+  const scopedTargets = clientTargets
+    .filter(t => !contentType || t.content_type === contentType)
+    .flatMap(t => { const c = canon(t.client_name); return c === null ? [] : [{ ...t, client_name: c }] })
   const readyStatus = READY_STATUS[kind]
 
   const clients = new Set<string>()
+  if (onRoster) for (const n of roster!) { const c = onRoster(n); if (c) clients.add(c) }
   for (const i of scopedItems) if (i.status !== 'cancelled') clients.add(i.client_name)
   for (const t of scopedTargets) if (t.kind === kind && t.month === month) clients.add(t.client_name)
 
@@ -129,5 +166,5 @@ export function computeClientDeliveryStatus(
       client, target, published, editing, readyToPublish, remaining, completionPct,
       status: paceStatus(completionPct, elapsedPct, target, published),
     }
-  }).sort((a, b) => a.client.localeCompare(b.client))
+  }).sort((a, b) => pinnedThenAlpha(a.client, b.client))
 }

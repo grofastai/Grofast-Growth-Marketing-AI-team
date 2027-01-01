@@ -192,3 +192,52 @@ describe('computeClientDeliveryStatus — ads', () => {
     expect(rows[0].readyToPublish).toBe(1)
   })
 })
+
+describe('active client roster', () => {
+  const month = '2026-07'
+  const today = '2026-07-16'
+  const posted = (client: string) => item({
+    id: client, client_name: client, status: 'posted', posted_branding: true,
+    posts: [{ posted_date: '2026-07-05', platform: 'instagram' }],
+  })
+
+  it('gives a brand-new active client (no content, no target) a zero row so its target can be set', () => {
+    const rows = computeClientDeliveryStatus([posted('Acme')], [], month, today, 'branding', 'video', ['Acme', 'New Client'])
+    expect(rows.map(r => r.client)).toEqual(['Acme', 'New Client'])
+    expect(rows[1]).toMatchObject({ target: 0, published: 0, remaining: 0, status: 'on_track' })
+  })
+
+  it('drops Past clients from the rows even when they have content and targets', () => {
+    const rows = computeClientDeliveryStatus(
+      [posted('Acme'), posted('Old Client')], [target({ client_name: 'Old Client', target: 10 })],
+      month, today, 'branding', 'video', ['Acme'],
+    )
+    expect(rows.map(r => r.client)).toEqual(['Acme'])
+  })
+
+  it('drops Past clients from the Monthly Progress rollup', () => {
+    const r = computeMonthlyRollup(
+      [posted('Acme'), posted('Old Client')],
+      [target({ client_name: 'Acme', target: 4 }), target({ client_name: 'Old Client', target: 10 })],
+      month, 'branding', 'video', ['Acme'],
+    )
+    expect(r).toMatchObject({ target: 4, completed: 1, remaining: 3 })
+  })
+
+  it('matches names case/space-insensitively and keeps the roster spelling', () => {
+    const rows = computeClientDeliveryStatus([posted('acme  ')], [], month, today, 'branding', 'video', ['ACME'])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ client: 'ACME', published: 1 })
+  })
+
+  it('pins internal brands to the top, then alphabetical', () => {
+    const rows = computeClientDeliveryStatus([], [], month, today, 'branding', 'video',
+      ['Zeta', 'GROFAST AI', 'Alpha', 'GROFAST DIGITAL', 'KARTHICK BRANDS'])
+    expect(rows.map(r => r.client)).toEqual(['GROFAST DIGITAL', 'KARTHICK BRANDS', 'GROFAST AI', 'Alpha', 'Zeta'])
+  })
+
+  it('without a roster behaves exactly as before', () => {
+    const rows = computeClientDeliveryStatus([posted('Old Client')], [], month, today, 'branding', 'video')
+    expect(rows.map(r => r.client)).toEqual(['Old Client'])
+  })
+})
